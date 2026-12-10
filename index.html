@@ -1,0 +1,415 @@
+
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flappy Bird</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #222;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: Arial, sans-serif;
+    overflow: hidden;
+}
+
+.game-container {
+    position: relative;
+    width: 100%;
+    max-width: 420px;
+    height: 600px;
+    overflow: hidden;
+    border-radius: 12px;
+    box-shadow: 0 0 30px rgba(0,0,0,0.5);
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: #70c5ce;
+    touch-action: manipulation;
+}
+
+#menu {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.25);
+    color: white;
+    text-align: center;
+}
+
+h1 {
+    font-size: 46px;
+    color: #ffdd35;
+    text-shadow: 3px 4px #a66b00;
+    margin-bottom: 20px;
+}
+
+#menu p {
+    font-size: 18px;
+    margin: 10px;
+}
+
+button {
+    border: none;
+    padding: 14px 35px;
+    margin-top: 20px;
+    border-radius: 10px;
+    background: #ffcf33;
+    color: #333;
+    font-size: 20px;
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 0 5px #c38d13;
+}
+
+button:active {
+    transform: translateY(4px);
+    box-shadow: 0 1px #c38d13;
+}
+
+.hidden {
+    display: none !important;
+}
+
+#score {
+    position: absolute;
+    top: 20px;
+    width: 100%;
+    text-align: center;
+    font-size: 48px;
+    font-weight: bold;
+    color: white;
+    text-shadow: 3px 3px #555;
+    pointer-events: none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="game-container">
+    <canvas id="game" width="420" height="600"></canvas>
+
+    <div id="score">0</div>
+
+    <div id="menu">
+        <h1>FLAPPY BIRD</h1>
+        <p id="message">Tryck för att flyga!</p>
+        <button id="startButton">SPELA</button>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const menu = document.getElementById("menu");
+const message = document.getElementById("message");
+const startButton = document.getElementById("startButton");
+const scoreElement = document.getElementById("score");
+
+const W = canvas.width;
+const H = canvas.height;
+
+let bird;
+let pipes;
+let score;
+let gameRunning = false;
+let gameStarted = false;
+let animationId;
+
+const gravity = 0.42;
+const jump = -7.5;
+const pipeWidth = 65;
+const pipeGap = 165;
+const pipeSpeed = 2.5;
+
+function resetGame() {
+    bird = {
+        x: 100,
+        y: 280,
+        velocity: 0,
+        radius: 16,
+        rotation: 0
+    };
+
+    pipes = [];
+    score = 0;
+
+    scoreElement.textContent = score;
+
+    addPipe(320);
+    addPipe(570);
+
+    gameStarted = false;
+    gameRunning = false;
+
+    draw();
+}
+
+function addPipe(x) {
+    const gapY = Math.random() * 230 + 130;
+
+    pipes.push({
+        x: x,
+        gapY: gapY,
+        scored: false
+    });
+}
+
+function drawBird() {
+    ctx.save();
+
+    ctx.translate(bird.x, bird.y);
+    ctx.rotate(Math.min(Math.PI / 4, bird.velocity * 0.07));
+
+    // Kropp
+    ctx.fillStyle = "#ffdd35";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 19, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Vinge
+    ctx.fillStyle = "#f4a900";
+    ctx.beginPath();
+    ctx.ellipse(-5, 5, 9, 6, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Öga
+    ctx.fillStyle = "white";
+    ctx.beginPath();
+    ctx.arc(9, -6, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "black";
+    ctx.beginPath();
+    ctx.arc(11, -6, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Näbb
+    ctx.fillStyle = "#ff7733";
+    ctx.beginPath();
+    ctx.moveTo(15, 0);
+    ctx.lineTo(27, 4);
+    ctx.lineTo(15, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function drawPipe(pipe) {
+    const topHeight = pipe.gapY - pipeGap / 2;
+    const bottomY = pipe.gapY + pipeGap / 2;
+
+    // Övre röret
+    ctx.fillStyle = "#55b52d";
+    ctx.fillRect(pipe.x, 0, pipeWidth, topHeight);
+
+    ctx.fillStyle = "#398c20";
+    ctx.fillRect(pipe.x + pipeWidth - 10, 0, 10, topHeight);
+
+    ctx.fillStyle = "#70d43e";
+    ctx.fillRect(pipe.x - 5, topHeight - 22, pipeWidth + 10, 22);
+
+    // Nedre röret
+    ctx.fillStyle = "#55b52d";
+    ctx.fillRect(pipe.x, bottomY, pipeWidth, H - bottomY);
+
+    ctx.fillStyle = "#398c20";
+    ctx.fillRect(pipe.x + pipeWidth - 10, bottomY, 10, H - bottomY);
+
+    ctx.fillStyle = "#70d43e";
+    ctx.fillRect(pipe.x - 5, bottomY, pipeWidth + 10, 22);
+
+    // Kanter
+    ctx.strokeStyle = "#26751b";
+    ctx.lineWidth = 2;
+
+    ctx.strokeRect(pipe.x, 0, pipeWidth, topHeight);
+    ctx.strokeRect(pipe.x, bottomY, pipeWidth, H - bottomY);
+}
+
+function drawBackground() {
+    // Himmel
+    ctx.fillStyle = "#70c5ce";
+    ctx.fillRect(0, 0, W, H);
+
+    // Moln
+    ctx.fillStyle = "rgba(255,255,255,0.7)";
+
+    drawCloud(70, 100);
+    drawCloud(280, 180);
+    drawCloud(190, 60);
+
+    // Mark
+    ctx.fillStyle = "#ded895";
+    ctx.fillRect(0, H - 25, W, 25);
+
+    ctx.fillStyle = "#73bf35";
+    ctx.fillRect(0, H - 30, W, 8);
+
+    ctx.strokeStyle = "#b5a968";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, H - 25);
+    ctx.lineTo(W, H - 25);
+    ctx.stroke();
+}
+
+function drawCloud(x, y) {
+    ctx.beginPath();
+    ctx.arc(x, y, 18, 0, Math.PI * 2);
+    ctx.arc(x + 20, y - 10, 22, 0, Math.PI * 2);
+    ctx.arc(x + 42, y, 17, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function draw() {
+    drawBackground();
+
+    pipes.forEach(drawPipe);
+    drawBird();
+}
+
+function update() {
+    if (!gameRunning) return;
+
+    bird.velocity += gravity;
+    bird.y += bird.velocity;
+
+    bird.rotation = bird.velocity * 0.07;
+
+    // Rörens rörelse
+    pipes.forEach(pipe => {
+        pipe.x -= pipeSpeed;
+
+        // Poäng
+        if (!pipe.scored && pipe.x + pipeWidth < bird.x) {
+            pipe.scored = true;
+            score++;
+            scoreElement.textContent = score;
+        }
+
+        // Kollision med rör
+        const birdLeft = bird.x - bird.radius;
+        const birdRight = bird.x + bird.radius;
+        const birdTop = bird.y - bird.radius;
+        const birdBottom = bird.y + bird.radius;
+
+        const overlapsPipe =
+            birdRight > pipe.x &&
+            birdLeft < pipe.x + pipeWidth;
+
+        if (overlapsPipe) {
+            if (
+                birdTop < pipe.gapY - pipeGap / 2 ||
+                birdBottom > pipe.gapY + pipeGap / 2
+            ) {
+                endGame();
+            }
+        }
+    });
+
+    // Ta bort gamla rör
+    pipes = pipes.filter(pipe => pipe.x > -pipeWidth - 10);
+
+    // Lägg till nya rör
+    if (pipes[pipes.length - 1].x < 190) {
+        addPipe(W + 20);
+    }
+
+    // Mark eller tak
+    if (bird.y + bird.radius > H - 30 ||
+        bird.y - bird.radius < 0) {
+        endGame();
+    }
+}
+
+function gameLoop() {
+    update();
+    draw();
+
+    if (gameRunning) {
+        animationId = requestAnimationFrame(gameLoop);
+    }
+}
+
+function flap() {
+    if (!gameRunning) return;
+
+    bird.velocity = jump;
+}
+
+function startGame() {
+    cancelAnimationFrame(animationId);
+
+    resetGame();
+
+    gameRunning = true;
+    gameStarted = true;
+
+    menu.classList.add("hidden");
+
+    flap();
+    gameLoop();
+}
+
+function endGame() {
+    if (!gameRunning) return;
+
+    gameRunning = false;
+
+    message.innerHTML =
+        "GAME OVER!<br>Din poäng: " + score;
+
+    startButton.textContent = "SPELA IGEN";
+
+    menu.classList.remove("hidden");
+}
+
+startButton.addEventListener("click", startGame);
+
+// Klick eller touch
+canvas.addEventListener("pointerdown", () => {
+    if (!gameStarted && !gameRunning) return;
+    flap();
+});
+
+// Tangentbord
+document.addEventListener("keydown", (event) => {
+    if (event.code === "Space" || event.code === "ArrowUp") {
+        event.preventDefault();
+
+        if (!gameRunning) {
+            if (!gameStarted) startGame();
+            return;
+        }
+
+        flap();
+    }
+});
+
+// Start
+resetGame();
+
+</script>
+
+</body>
+</html>
