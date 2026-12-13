@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flappy Moose</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #182b20;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: Arial, sans-serif;
+    overflow: hidden;
+}
+
+.game-container {
+    position: relative;
+    width: 100%;
+    max-width: 420px;
+    height: 600px;
+    overflow: hidden;
+    border-radius: 12px;
+    box-shadow: 0 0 30px rgba(0,0,0,0.5);
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: #87c9e8;
+    touch-action: manipulation;
+}
+
+#menu {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15,40,22,0.45);
+    color: white;
+    text-align: center;
+}
+
+h1 {
+    font-size: 46px;
+    color: #ffdd35;
+    text-shadow: 3px 4px #65451c;
+    margin-bottom: 20px;
+}
+
+#menu p {
+    font-size: 18px;
+    margin: 10px;
+}
+
+#bestScore {
+    font-size: 21px;
+    font-weight: bold;
+    color: #ffe66b;
+    text-shadow: 2px 2px #543b19;
+    margin-top: 15px;
+}
+
+button {
+    border: none;
+    padding: 14px 35px;
+    margin-top: 20px;
+    border-radius: 10px;
+    background: #ffcf33;
+    color: #333;
+    font-size: 20px;
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 0 5px #a77a17;
+}
+
+button:active {
+    transform: translateY(4px);
+    box-shadow: 0 1px #a77a17;
+}
+
+.hidden {
+    display: none !important;
+}
+
+#score {
+    position: absolute;
+    top: 20px;
+    width: 100%;
+    text-align: center;
+    font-size: 48px;
+    font-weight: bold;
+    color: white;
+    text-shadow: 3px 3px #344c35;
+    pointer-events: none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="game-container">
+    <canvas id="game" width="420" height="600"></canvas>
+
+    <div id="score">0</div>
+
+    <div id="menu">
+        <h1>FLAPPY MOOSE</h1>
+        <p id="message">Tryck för att flyga!</p>
+        <p id="bestScore">🏆 PERSONAL BEST: 0</p>
+        <button id="startButton">SPELA</button>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const menu = document.getElementById("menu");
+const message = document.getElementById("message");
+const startButton = document.getElementById("startButton");
+const scoreElement = document.getElementById("score");
+const bestScoreElement = document.getElementById("bestScore");
+
+const W = canvas.width;
+const H = canvas.height;
+
+let moose;
+let pipes;
+let score;
+let gameRunning = false;
+let gameStarted = false;
+let animationId;
+let frame = 0;
+let nextPipeColor = 0;
+
+let personalBest = Number(localStorage.getItem("flappyMooseBest") || 0);
+bestScoreElement.textContent = "🏆 PERSONAL BEST: " + personalBest;
+
+const gravity = 0.42;
+const jump = -7.5;
+const pipeWidth = 65;
+const pipeGap = 165;
+const pipeSpeed = 2.5;
+
+// Rörens färger – varje nytt rör får nästa färg i ordningen.
+const pipeColors = [
+    {main:"#ffd52a", dark:"#c99a00", light:"#fff078"}, // Gul
+    {main:"#38bd52", dark:"#20813a", light:"#83ed8b"}, // Grön
+    {main:"#3289ed", dark:"#1856aa", light:"#82c5ff"}, // Blå
+    {main:"#ed4242", dark:"#a91f27", light:"#ff8585"}, // Röd
+    {main:"#f078bd", dark:"#b94183", light:"#ffb4df"}  // Rosa
+];
+
+function resetGame() {
+    moose = {
+        x: 100,
+        y: 280,
+        velocity: 0,
+        radius: 19,
+        rotation: 0
+    };
+
+    pipes = [];
+    score = 0;
+    frame = 0;
+    nextPipeColor = 0;
+
+    scoreElement.textContent = score;
+
+    addPipe(320);
+    addPipe(570);
+
+    gameStarted = false;
+    gameRunning = false;
+
+    draw();
+}
+
+function addPipe(x) {
+    const gapY = Math.random() * 230 + 130;
+
+    pipes.push({
+        x: x,
+        gapY: gapY,
+        scored: false,
+        color: pipeColors[nextPipeColor]
+    });
+
+    // Fortsätt från början efter rosa: gul, grön, blå, röd, rosa...
+    nextPipeColor = (nextPipeColor + 1) % pipeColors.length;
+}
+
+// RITA ÄLG
+function drawMoose() {
+    ctx.save();
+
+    ctx.translate(moose.x, moose.y);
+    ctx.rotate(Math.max(-0.4, Math.min(0.5, moose.velocity * 0.055)));
+
+    // Vingar
+    ctx.fillStyle = "#76502c";
+    ctx.beginPath();
+    ctx.ellipse(-8, 8 + Math.sin(frame * 0.3)*3,
+        13, 7, -0.5, 0, Math.PI*2);
+    ctx.fill();
+
+    // Kropp
+    ctx.fillStyle = "#936039";
+    ctx.beginPath();
+    ctx.ellipse(0, 3, 21, 14, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Mage
+    ctx.fillStyle = "#c69b6b";
+    ctx.beginPath();
+    ctx.ellipse(0, 10, 12, 6, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Hals
+    ctx.fillStyle = "#936039";
+    ctx.beginPath();
+    ctx.ellipse(13, -5, 9, 13, -0.3, 0, Math.PI*2);
+    ctx.fill();
+
+    // Huvud
+    ctx.fillStyle = "#936039";
+    ctx.beginPath();
+    ctx.ellipse(18, -12, 12, 11, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Mule
+    ctx.fillStyle = "#65432b";
+    ctx.beginPath();
+    ctx.ellipse(27, -7, 7, 5, 0, 0, Math.PI*2);
+    ctx.fill();
+
+    // Näsborre
+    ctx.fillStyle = "#24170e";
+    ctx.beginPath();
+    ctx.arc(30, -9, 1.5, 0, Math.PI*2);
+    ctx.fill();
+
+    // Öra
+    ctx.fillStyle = "#80532f";
+    ctx.beginPath();
+    ctx.ellipse(9, -23, 7, 3, -0.5, 0, Math.PI*2);
+    ctx.fill();
+
+    // Horn
+    ctx.strokeStyle = "#d5c19a";
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = "round";
+
+    ctx.beginPath();
+    ctx.moveTo(14, -20);
+    ctx.lineTo(9, -31);
+    ctx.lineTo(4, -34);
+    ctx.moveTo(9, -31);
+    ctx.lineTo(11, -37);
+    ctx.moveTo(23, -21);
+    ctx.lineTo(29, -32);
+    ctx.lineTo(35, -34);
+    ctx.moveTo(29, -32);
+    ctx.lineTo(28, -38);
+    ctx.stroke();
+
+    // Öga
+    ctx.fillStyle = "white";
+    ctx.beginPath();
+    ctx.arc(21, -16, 3.5, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.fillStyle = "#17120c";
+    ctx.beginPath();
+    ctx.arc(22, -16, 1.7, 0, Math.PI*2);
+    ctx.fill();
+
+    // Ben
+    ctx.strokeStyle = "#65432b";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-10, 12);
+    ctx.lineTo(-13, 19);
+    ctx.moveTo(5, 13);
+    ctx.lineTo(8, 19);
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+// FÄRGADE RÖR
+function drawPipe(pipe) {
+    const topHeight = pipe.gapY - pipeGap / 2;
+    const bottomY = pipe.gapY + pipeGap / 2;
+    const c = pipe.color;
+
+    // Övre röret
+    ctx.fillStyle = c.main;
+    ctx.fillRect(pipe.x, 0, pipeWidth, topHeight);
+
+    ctx.fillStyle = c.dark;
+    ctx.fillRect(pipe.x + pipeWidth - 10, 0, 10, topHeight);
+
+    ctx.fillStyle = c.light;
+    ctx.fillRect(pipe.x - 5, topHeight - 22,
+        pipeWidth + 10, 22);
+
+    // Nedre röret
+    ctx.fillStyle = c.main;
+    ctx.fillRect(pipe.x, bottomY, pipeWidth, H-bottomY);
+
+    ctx.fillStyle = c.dark;
+    ctx.fillRect(pipe.x + pipeWidth - 10, bottomY,
+        10, H-bottomY);
+
+    ctx.fillStyle = c.light;
+    ctx.fillRect(pipe.x - 5, bottomY,
+        pipeWidth + 10, 22);
+
+    // Konturer
+    ctx.strokeStyle = c.dark;
+    ctx.lineWidth = 2;
+
+    ctx.strokeRect(pipe.x, 0, pipeWidth, topHeight);
+    ctx.strokeRect(pipe.x, bottomY, pipeWidth, H-bottomY);
+}
+
+// SKOGSBACKGROUND
+function drawBackground() {
+    // Himmel
+    const sky = ctx.createLinearGradient(0,0,0,H);
+    sky.addColorStop(0,"#75c6ed");
+    sky.addColorStop(1,"#d1ebbe");
+
+    ctx.fillStyle = sky;
+    ctx.fillRect(0,0,W,H);
+
+    // Sol
+    ctx.fillStyle = "#ffe99a";
+    ctx.beginPath();
+    ctx.arc(335,85,35,0,Math.PI*2);
+    ctx.fill();
+
+    // Moln
+    ctx.fillStyle = "rgba(255,255,255,0.7)";
+    drawCloud(70,100);
+    drawCloud(280,180);
+    drawCloud(190,60);
+
+    // Avlägsna skog
+    drawTreeLayer("#91b78a", 0.65, 0);
+    drawTreeLayer("#54885a", 0.85, 35);
+
+    // Buskar
+    ctx.fillStyle = "#377943";
+    for(let i=0;i<8;i++){
+        const x = i*65-15;
+        ctx.beginPath();
+        ctx.arc(x,H-48,25,Math.PI,0);
+        ctx.fill();
+    }
+
+    // Mark
+    ctx.fillStyle = "#8b633d";
+    ctx.fillRect(0,H-25,W,25);
+
+    ctx.fillStyle = "#4d963e";
+    ctx.fillRect(0,H-32,W,10);
+
+    // Grässtrån
+    ctx.strokeStyle = "#347b32";
+    ctx.lineWidth = 2;
+
+    for(let i=0;i<W;i+=12){
+        ctx.beginPath();
+        ctx.moveTo(i,H-28);
+        ctx.lineTo(i-3,H-36);
+        ctx.stroke();
+    }
+}
+
+function drawTreeLayer(color, scale, offset) {
+    ctx.fillStyle = color;
+
+    for(let i=0;i<9;i++){
+        const x = i*65-20+offset;
+        const height = 115*scale;
+        const base = H-30;
+
+        // Stam
+        ctx.fillStyle = "#765238";
+        ctx.fillRect(x+15,base-height*0.35,12,height*0.4);
+
+        // Gran
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(x,base-height*0.2);
+        ctx.lineTo(x+21,base-height);
+        ctx.lineTo(x+42,base-height*0.2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(x+4,base-height*0.45);
+        ctx.lineTo(x+21,base-height*0.95);
+        ctx.lineTo(x+38,base-height*0.45);
+        ctx.closePath();
+        ctx.fill();
+    }
+}
+
+function drawCloud(x,y) {
+    ctx.beginPath();
+    ctx.arc(x,y,18,0,Math.PI*2);
+    ctx.arc(x+20,y-10,22,0,Math.PI*2);
+    ctx.arc(x+42,y,17,0,Math.PI*2);
+    ctx.fill();
+}
+
+function draw() {
+    drawBackground();
+    pipes.forEach(drawPipe);
+    drawMoose();
+}
+
+function update() {
+    if(!gameRunning) return;
+
+    frame++;
+
+    moose.velocity += gravity;
+    moose.y += moose.velocity;
+
+    pipes.forEach(pipe => {
+        pipe.x -= pipeSpeed;
+
+        // Poäng
+        if(!pipe.scored && pipe.x+pipeWidth < moose.x) {
+            pipe.scored = true;
+            score++;
+            scoreElement.textContent = score;
+        }
+
+        // Kollision med rör
+        const left = moose.x-moose.radius;
+        const right = moose.x+moose.radius;
+        const top = moose.y-moose.radius;
+        const bottom = moose.y+moose.radius;
+
+        const overlaps =
+            right > pipe.x &&
+            left < pipe.x+pipeWidth;
+
+        if(overlaps) {
+            if(
+                top < pipe.gapY-pipeGap/2 ||
+                bottom > pipe.gapY+pipeGap/2
+            ) {
+                endGame();
+            }
+        }
+    });
+
+    // Ta bort gamla rör
+    pipes = pipes.filter(pipe => pipe.x > -pipeWidth-10);
+
+    // Lägg till nya rör – färgrotationen fortsätter oändligt
+    if(pipes[pipes.length-1].x < 190) {
+        addPipe(W+20);
+    }
+
+    // Mark eller tak
+    if(
+        moose.y+moose.radius > H-30 ||
+        moose.y-moose.radius < 0
+    ) {
+        endGame();
+    }
+}
+
+function gameLoop() {
+    update();
+    draw();
+
+    if(gameRunning) {
+        animationId = requestAnimationFrame(gameLoop);
+    }
+}
+
+function flap() {
+    if(!gameRunning) return;
+    moose.velocity = jump;
+}
+
+function startGame() {
+    cancelAnimationFrame(animationId);
+    resetGame();
+
+    gameRunning = true;
+    gameStarted = true;
+
+    menu.classList.add("hidden");
+
+    flap();
+    gameLoop();
+}
+
+function endGame() {
+    if(!gameRunning) return;
+
+    gameRunning = false;
+
+    // Spara nytt rekord om poängen är högre
+    if(score > personalBest) {
+        personalBest = score;
+
+        localStorage.setItem(
+            "flappyMooseBest",
+            String(personalBest)
+        );
+    }
+
+    // Visa rekordet på startskärmen
+    bestScoreElement.textContent =
+        "🏆 PERSONAL BEST: " + personalBest;
+
+    message.innerHTML =
+        "GAME OVER!<br>Din poäng: " + score;
+
+    startButton.textContent = "SPELA IGEN";
+    menu.classList.remove("hidden");
+}
+
+startButton.addEventListener("click", startGame);
+
+// Klick eller touch
+canvas.addEventListener("pointerdown", () => {
+    if(!gameStarted && !gameRunning) return;
+    flap();
+});
+
+// Tangentbord
+document.addEventListener("keydown", event => {
+    if(event.code === "Space" || event.code === "ArrowUp") {
+        event.preventDefault();
+
+        if(!gameRunning) {
+            if(!gameStarted) startGame();
+            return;
+        }
+
+        flap();
+    }
+});
+
+// Start
+resetGame();
+
+</script>
+
+</body>
+</html>
